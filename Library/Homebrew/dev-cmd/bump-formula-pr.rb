@@ -8,7 +8,6 @@ require "formula"
 require "livecheck/livecheck"
 require "utils/inreplace"
 require "utils/tar"
-require "utils/git_provider"
 
 module Homebrew
   module DevCmd
@@ -142,8 +141,7 @@ module Homebrew
           method or 'livecheck' block with 'skip'.)
         EOS
 
-        provider = GitProvider.for_tap(tap)
-        if !args.write_only? && provider.too_many_open_prs?(tap)
+        if !args.write_only? && AtomGit.too_many_open_prs?(tap)
           odie "You have too many PRs open: close or merge some first!"
         end
 
@@ -649,10 +647,8 @@ module Homebrew
         tap = formula.tap
         return if tap.nil?
 
-        provider = GitProvider.for_tap(tap)
-
         # if we haven't already found open requests, try for an exact match across all pull requests
-        provider.check_for_duplicate_pull_requests(
+        AtomGit.check_for_duplicate_pull_requests(
           formula.name, tap_remote_repo,
           version:,
           state:,

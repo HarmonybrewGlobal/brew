@@ -321,11 +321,11 @@ module Homebrew
                      "\n\n    *Note:* Homebrew doesn't require permissions for any of the scopes, but some " \
                      "developer commands may require additional permissions.",
       },
-      HOMEBREW_GITCODE_API_TOKEN:                {
+      HOMEBREW_ATOMGIT_API_TOKEN:                {
         description: "Use this personal access token for the AtomGit API, for features such as " \
                      "`brew bump-formula-pr`. You can create one at <https://atomgit.com/setting/token-classic>.",
       },
-      HOMEBREW_NO_GITCODE_API:                   {
+      HOMEBREW_NO_ATOMGIT_API:                   {
         description: "If set, do not use the AtomGit API, e.g. for searches or fetching pull requests. ",
         boolean:     true,
       },

@@ -14,7 +14,7 @@ module AtomGit
         #{Formatter.url(
           "https://atomgit.com/setting/token-classic",
         )}
-      #{Utils::Shell.set_variable_in_profile("HOMEBREW_GITCODE_API_TOKEN", "your_token_here")}
+      #{Utils::Shell.set_variable_in_profile("HOMEBREW_ATOMGIT_API_TOKEN", "your_token_here")}
     EOS
   end
 
@@ -29,8 +29,8 @@ module AtomGit
   CREATE_ISSUE_FORK_OR_PR_SCOPES = T.let(["repo"].freeze, T::Array[String])
   ALL_SCOPES = T.let(CREATE_ISSUE_FORK_OR_PR_SCOPES.freeze, T::Array[String])
   private_constant :ALL_SCOPES
-  GITCODE_PERSONAL_ACCESS_TOKEN_REGEX = /^[a-f0-9]{40}$/
-  private_constant :GITCODE_PERSONAL_ACCESS_TOKEN_REGEX
+  ATOMGIT_PERSONAL_ACCESS_TOKEN_REGEX = /^[a-f0-9]{40}$/
+  private_constant :ATOMGIT_PERSONAL_ACCESS_TOKEN_REGEX
 
   # Helper functions for accessing the AtomGit API.
   #
@@ -50,6 +50,14 @@ module AtomGit
       def initialize(message = nil, atomgit_message = T.unsafe(nil))
         @atomgit_message = T.let(atomgit_message, T.nilable(String))
         super(message)
+      end
+    end
+
+    # Error when the Git repository to be queried is empty.
+    class GitRepositoryIsEmptyError < Error
+      sig { params(github_message: String).void }
+      def initialize(github_message)
+        super(nil, github_message)
       end
     end
 
@@ -97,7 +105,7 @@ module AtomGit
         message << case credentials_type
         when :env_token
           <<~EOS
-            `$HOMEBREW_GITCODE_API_TOKEN` may be invalid or expired; check:
+            `$HOMEBREW_ATOMGIT_API_TOKEN` may be invalid or expired; check:
               https://atomgit.com/setting/token-classic
           EOS
         when :none
@@ -127,6 +135,7 @@ module AtomGit
 
     ERRORS = T.let([
       AuthenticationFailedError,
+      GitRepositoryIsEmptyError,
       HTTPNotFoundError,
       RateLimitExceededError,
       Error,
@@ -149,7 +158,8 @@ module AtomGit
     end
 
     CREDENTIAL_NAMES = T.let({
-      env_token: "HOMEBREW_GITCODE_API_TOKEN",
+      env_token: "HOMEBREW_ATOMGIT_API_TOKEN",
+      none: "none",
     }.freeze, T::Hash[Symbol, String])
 
     # Given an API response from AtomGit, warn the user if their credentials
@@ -342,6 +352,8 @@ module AtomGit
         raise MissingAuthenticationError if credentials_type == :none && scopes.present?
 
         raise HTTPNotFoundError, message
+      when "409"
+        raise GitRepositoryIsEmptyError, message if message.downcase.include? "git repository is empty"
       when "422"
         errors = json&.[]("errors") || []
         raise ValidationFailedError.new(message, errors)

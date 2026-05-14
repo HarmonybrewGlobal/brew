@@ -5,6 +5,7 @@ require "system_command"
 require "tap"
 require "utils/git"
 require "utils/github"
+require "utils/atomgit"
 require "utils/output"
 require "utils/popen"
 
@@ -69,7 +70,7 @@ module Homebrew
         else
           begin
             remote_url, username = forked_repo_info!(tap_remote_repo, org: fork_org)
-          rescue *GitHub::API::ERRORS => e
+          rescue *AtomGit::API::ERRORS => e
             commits.each do |commit|
               commit.sourcefile_path.atomic_write(commit.old_contents)
             end
@@ -105,7 +106,7 @@ module Homebrew
                  "-- #{changed_files.join(" ")}"
             ohai "git push --set-upstream #{remote_url} #{branch}:#{branch}"
             ohai "git checkout --quiet -"
-            ohai "create pull request with GitHub API (base branch: #{remote_branch})"
+            ohai "create pull request with AtomGit API (base branch: #{remote_branch})"
           else
             safe_system "git", "add", *changed_files
             Utils::Git.set_name_email!
@@ -125,9 +126,9 @@ module Homebrew
         safe_system "git", "checkout", "--quiet", "-"
 
         begin
-          return GitHub.create_pull_request(tap_remote_repo, pr_title,
-                                            "#{username}:#{branch}", remote_branch, pr_message)["html_url"]
-        rescue *GitHub::API::ERRORS => e
+          return AtomGit.create_pull_request(tap_remote_repo, pr_title,
+                                             branch, remote_branch, pr_message)["html_url"]
+        rescue *AtomGit::API::ERRORS => e
           commits.each do |commit|
             commit.sourcefile_path.atomic_write(commit.old_contents)
           end
@@ -138,8 +139,8 @@ module Homebrew
 
     sig { params(url: String).returns(String) }
     private_class_method def self.add_auth_token_to_url!(url)
-      if GitHub::API.credentials_type == :env_token
-        url.sub!(%r{^https://github\.com/}, "https://x-access-token:#{GitHub::API.credentials}@github.com/")
+      if AtomGit::API.credentials_type == :env_token
+        url.sub!(%r{^https://atomgit\.com/}, "https://oauth2:#{AtomGit::API.credentials}@atomgit.com/")
       end
       url
     end

@@ -262,15 +262,6 @@ module AtomGit
     []
   end
 
-  sig { params(url: String).returns(String) }
-  def self.add_auth_token_to_url!(url)
-    if API.credentials_type == :env_token
-      token = API.credentials
-      url.sub!(%r{^https://atomgit\.com/}, "https://oauth2:#{token}@atomgit.com/")
-    end
-    url
-  end
-
   sig { params(tap_remote_repo: String, org: T.nilable(String)).returns(T::Array[String]) }
   def self.forked_repo_info!(tap_remote_repo, org: nil)
     response = create_fork(tap_remote_repo, org:)
@@ -283,119 +274,6 @@ module AtomGit
     end
     username = response.fetch("owner", {}).fetch("login", nil) || response.fetch("namespace", {}).fetch("path", nil)
     [remote_url, username]
-  end
-
-  def self.create_bump_pr(info, args:)
-    # --write-only without --commit means don't take any git actions at all.
-    return if args.write_only? && !args.commit?
-
-    tap = info[:tap]
-    remote = info[:remote] || "origin"
-    remote_branch = info[:remote_branch] || tap.git_repository.origin_branch_name
-    branch = info[:branch_name]
-    previous_branch = info[:previous_branch] || "-"
-    tap_remote_repo = info[:tap_remote_repo] || tap.full_name
-    pr_message = info[:pr_message]
-    pr_title = info[:pr_title]
-    commits = info[:commits]
-
-    remote_url = Utils.popen_read("git", "remote", "get-url", "--push", "origin").chomp
-    username = tap.user
-
-    tap.path.cd do
-      if args.no_fork? || args.write_only?
-        remote_url = Utils.popen_read("git", "remote", "get-url", "--push", "origin").chomp
-        username = tap.user
-        add_auth_token_to_url!(remote_url)
-      else
-        begin
-          url, username = forked_repo_info!(tap_remote_repo, org: args.fork_org)
-        rescue *API::ERRORS => e
-          commits.each do |commit|
-            commit[:sourcefile_path].atomic_write(commit[:old_contents])
-          end
-          odie "Unable to fork: #{e.message}!"
-        end
-        odie "Failed to get forked repository URL for #{tap_remote_repo}!" unless url
-        remote_url = url
-      end
-
-      next if args.dry_run?
-
-      require "utils/popen"
-      git_dir = Utils.popen_read("git", "rev-parse", "--git-dir").chomp
-      shallow = !git_dir.empty? && File.exist?("#{git_dir}/shallow")
-      safe_system "git", "fetch", "--unshallow", "origin" if !args.commit? && shallow
-      safe_system "git", "checkout", "--no-track", "-b", branch, "#{remote}/#{remote_branch}" unless args.commit?
-      Utils::Git.set_name_email!
-    end
-
-    commits.each do |commit|
-      sourcefile_path = commit[:sourcefile_path]
-      commit_message = commit[:commit_message]
-      additional_files = commit[:additional_files] || []
-
-      sourcefile_path.parent.cd do
-        require "utils/popen"
-        git_dir = Utils.popen_read("git", "rev-parse", "--git-dir").chomp
-        shallow = !git_dir.empty? && File.exist?("#{git_dir}/shallow")
-        changed_files = [sourcefile_path]
-        changed_files += additional_files if additional_files.present?
-
-        if args.dry_run? || (args.write_only? && !args.commit?)
-          ohai "git checkout --no-track -b #{branch} #{remote}/#{remote_branch}"
-          ohai "git fetch --unshallow origin" if shallow
-          ohai "git add #{changed_files.join(" ")}"
-          ohai "git commit --no-edit --verbose --message='#{commit_message}' " \
-               "-- #{changed_files.join(" ")}"
-          ohai "git push --set-upstream #{remote_url} #{branch}:#{branch}"
-          ohai "git checkout --quiet #{previous_branch}"
-          ohai "create pull request with AtomGit API (base branch: #{remote_branch})"
-        else
-          safe_system "git", "add", *changed_files
-          Utils::Git.set_name_email!
-          safe_system "git", "commit", "--no-edit", "--verbose",
-                      "--message=#{commit_message}",
-                      "--", *changed_files
-        end
-      end
-    end
-
-    return if args.commit? || args.dry_run?
-
-    tap.path.cd do
-      system_command!("git", args:         ["push", "--set-upstream", remote_url, "#{branch}:#{branch}"],
-                             print_stdout: true)
-      safe_system "git", "checkout", "--quiet", previous_branch
-      pr_message = <<~EOS
-        #{pr_message}
-      EOS
-      user_message = args.message
-      if user_message
-        pr_message = <<~EOS
-          #{user_message}
-
-          ---
-
-          #{pr_message}
-        EOS
-      end
-
-      begin
-        url = create_pull_request(tap_remote_repo, pr_title,
-                                  branch, remote_branch, pr_message)["html_url"]
-        if args.no_browse?
-          puts url
-        else
-          exec_browser url
-        end
-      rescue *API::ERRORS => e
-        commits.each do |commit|
-          commit[:sourcefile_path].atomic_write(commit[:old_contents])
-        end
-        odie "Unable to open pull request for #{tap_remote_repo}: #{e.message}!"
-      end
-    end
   end
 
   MAXIMUM_OPEN_PRS = 15

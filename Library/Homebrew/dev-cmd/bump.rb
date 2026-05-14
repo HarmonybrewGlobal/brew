@@ -6,7 +6,7 @@ require "bump_version_parser"
 require "livecheck/livecheck"
 require "utils/curl"
 require "utils/repology"
-require "utils/git_provider"
+require "utils/atomgit"
 
 module Homebrew
   module DevCmd
@@ -338,8 +338,8 @@ module Homebrew
         odie "unexpected nil tap remote repository" if tap_remote_repo.nil?
 
         pull_requests = begin
-          provider.fetch_pull_requests(name, tap_remote_repo, state: "open", version:)
-        rescue provider::API::ValidationFailedError => e
+          AtomGit.fetch_pull_requests(name, tap_remote_repo, state: "open", version:)
+        rescue AtomGit::API::ValidationFailedError => e
           odebug "Error fetching pull requests for #{formula_or_cask} #{name}: #{e}"
           nil
         end
@@ -687,8 +687,7 @@ module Homebrew
           return
         end
 
-        provider = GitProvider.for_tap(formula_or_cask.tap)
-        if provider.too_many_open_prs?(formula_or_cask.tap)
+        if AtomGit.too_many_open_prs?(formula_or_cask.tap)
           odie "You have too many PRs open: close or merge some first!"
         end
 

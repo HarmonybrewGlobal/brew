@@ -14,7 +14,7 @@ module AtomGit
   extend SystemCommand::Mixin
   extend Utils::Output::Mixin
 
-  MAX_PER_PAGE = 50
+  MAX_PER_PAGE = 100
 
   def self.issues(repo:, **filters)
     uri = url_to("repos", repo, "issues")
@@ -169,20 +169,19 @@ module AtomGit
     regex = pull_request_title_regex(name, version)
 
     # Reference: https://docs.atomgit.com/docs/apis/get-api-v-5-repos-owner-repo-pulls
-    uri = url_to("repos", tap_remote_repo, "pulls")
+    url = url_to("repos", tap_remote_repo, "pulls")
 
-    # Build query parameters
-    params = { per_page: MAX_PER_PAGE }
-    params[:state] = state if state.present?
-    # Default sort by created_at in descending order to get newest PRs first
-    params[:sort] = "created"
-    params[:direction] = "desc"
+    params = []
+    params << "state=#{state}" if state.present?
+    params << "sort=created"
+    params << "direction=desc"
+    additional_query_params = params.join("&")
 
-    uri.query = URI.encode_www_form(params)
+    pull_requests = []
+    API.paginate_rest(url, additional_query_params:, per_page: MAX_PER_PAGE) do |result|
+      pull_requests.concat(result)
+    end
 
-    pull_requests = API.open_rest(uri)
-
-    # Filter by title regex matching name and version
     pull_requests.select! { |pr| regex.match?(pr["title"]) }
 
     pull_requests.map do |pr|

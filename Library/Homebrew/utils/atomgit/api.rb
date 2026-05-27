@@ -291,7 +291,7 @@ module AtomGit
                                  .returns(T.untyped),
       ).void
     }
-    def self.paginate_rest(url, additional_query_params: T.unsafe(nil), per_page: 50, scopes: [].freeze, &_block)
+    def self.paginate_rest(url, additional_query_params: T.unsafe(nil), per_page: 100, scopes: [].freeze, &_block)
       (1..API_MAX_PAGES).each do |page|
         retry_count = 1
         result = begin

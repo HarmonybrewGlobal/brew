@@ -160,11 +160,49 @@ module AtomGit
   end
 
   sig {
+    params(name: String, tap_remote_repo: String, version: T.nilable(String))
+      .returns(T::Array[T::Hash[String, String]])
+  }
+  def self.fetch_open_pull_requests(name, tap_remote_repo, version: nil)
+    return [] if tap_remote_repo.blank?
+
+    # Bust the cache every three minutes.
+    cache_expiry = 3 * 60
+    cache_epoch = Time.now - (Time.now.to_i % cache_expiry)
+    cache_key = "#{tap_remote_repo}_#{cache_epoch.to_i}"
+
+    @open_pull_requests ||= T.let({}, T.nilable(T::Hash[String, T.untyped]))
+    @open_pull_requests[cache_key] ||= begin
+      url = url_to("repos", tap_remote_repo, "pulls")
+      additional_query_params = "state=open&sort=created&direction=desc"
+
+      pull_requests = []
+      API.paginate_rest(url, additional_query_params:, per_page: MAX_PER_PAGE) do |result|
+        pull_requests.concat(result)
+      end
+      pull_requests.map do |pr|
+        pr.merge({
+          "html_url" => pr["html_url"] || "#{API_URL.gsub('/api/v5', '')}/#{tap_remote_repo}/pulls/#{pr["number"]}",
+          "state"    => pr.fetch("state", "open").downcase,
+        })
+      end
+    end
+
+    regex = pull_request_title_regex(name, version)
+    @open_pull_requests[cache_key].select { |pr| regex.match?(pr["title"]) }
+  rescue API::RateLimitExceededError => e
+    opoo e.message
+    []
+  end
+
+  sig {
     params(name: String, tap_remote_repo: String, state: T.nilable(String), version: T.nilable(String))
       .returns(T::Array[T::Hash[String, T.untyped]])
   }
   def self.fetch_pull_requests(name, tap_remote_repo, state: nil, version: nil)
     return [] if Homebrew::EnvConfig.no_atomgit_api?
+
+    return fetch_open_pull_requests(name, tap_remote_repo, version:) if state == "open"
 
     regex = pull_request_title_regex(name, version)
 
